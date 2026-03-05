@@ -47,10 +47,19 @@ export default function HomePage() {
     const [browseHistory, setBrowseHistory] = useState<string[]>([]);
     const [deleteConfirm, setDeleteConfirm] = useState<{ show: boolean; project: Project | null }>({ show: false, project: null });
     const [deleting, setDeleting] = useState(false);
+    const [showProfileMenu, setShowProfileMenu] = useState(false);
+    const [preferredDashboard, setPreferredDashboard] = useState<'NLP' | 'DEVELOPER'>('NLP');
 
     useEffect(() => {
         checkAuth();
+        const storedPref = localStorage.getItem('preferredDashboard') as 'NLP' | 'DEVELOPER';
+        if (storedPref) setPreferredDashboard(storedPref);
     }, []);
+
+    const handleDashboardPrefChange = (pref: 'NLP' | 'DEVELOPER') => {
+        setPreferredDashboard(pref);
+        localStorage.setItem('preferredDashboard', pref);
+    };
 
     useEffect(() => {
         if (user) {
@@ -201,7 +210,7 @@ export default function HomePage() {
                 setSelectedPath('');
                 await fetchProjects();
                 // Navigate to the main app
-                router.push('/new-dashboard');
+                router.push(preferredDashboard === 'NLP' ? '/new-dashboard' : '/dev-dashboard');
             } else {
                 setError(result.error || result.data?.message || 'Failed to create project');
             }
@@ -225,7 +234,7 @@ export default function HomePage() {
             if (result.success && result.data?.success) {
                 await fetchProjects();
                 // Navigate to the main app
-                router.push('/new-dashboard');
+                router.push(preferredDashboard === 'NLP' ? '/new-dashboard' : '/dev-dashboard');
             }
         } catch (err) {
             console.error('Error activating project:', err);
@@ -298,7 +307,7 @@ export default function HomePage() {
                             </div>
                         </div>
 
-                        <div className="flex items-center gap-2 sm:gap-4 w-full sm:w-auto justify-end">
+                        <div className="flex items-center gap-2 sm:gap-4 w-full sm:w-auto justify-end relative">
                             <button
                                 onClick={() => setShowNewProject(true)}
                                 className="px-3 sm:px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg sm:rounded-xl font-semibold text-xs sm:text-sm transition-all flex items-center gap-1 sm:gap-2 shadow-lg shadow-indigo-500/25"
@@ -309,18 +318,61 @@ export default function HomePage() {
                                 <span className="hidden xs:inline">New Project</span>
                                 <span className="xs:hidden">New</span>
                             </button>
-                            <button
-                                onClick={handleLogout}
-                                className="px-3 sm:px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg sm:rounded-xl text-xs sm:text-sm transition-all flex items-center gap-1 sm:gap-2"
-                            >
-                                <svg className="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-                                </svg>
-                                <span className="hidden sm:inline">Logout</span>
-                            </button>
 
-                            {/* Theme Toggle */}
-                            <ThemeToggle />
+                            {/* User Profile Dropdown Button */}
+                            <div className="relative">
+                                <button
+                                    onClick={() => setShowProfileMenu(!showProfileMenu)}
+                                    className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg sm:rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg transition-transform active:scale-95 border-2 border-transparent hover:border-white/20"
+                                    title="User Profile"
+                                >
+                                    <span className="text-white font-bold text-lg">{user?.name?.charAt(0).toUpperCase() || 'U'}</span>
+                                </button>
+
+                                {showProfileMenu && (
+                                    <div className="absolute right-0 top-14 sm:top-16 w-64 glass-panel rounded-xl shadow-2xl p-4 z-50 animate-fade-in border border-indigo-500/20 dark:border-white/20 bg-white dark:bg-slate-900 border-2">
+                                        <div className="mb-4 pb-4 border-b border-gray-200 dark:border-white/10">
+                                            <p className="font-bold text-gray-800 dark:text-white truncate text-lg">{user?.name}</p>
+                                            <p className="text-sm text-gray-500 dark:text-gray-400">{user?.email}</p>
+                                        </div>
+
+                                        <div className="space-y-4">
+                                            <div>
+                                                <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-2 uppercase tracking-wide">Preferred Dashboard</p>
+                                                <div className="flex bg-gray-100 dark:bg-white/5 rounded-lg p-1">
+                                                    <button
+                                                        onClick={() => handleDashboardPrefChange('NLP')}
+                                                        className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors ${preferredDashboard === 'NLP' ? 'bg-white dark:bg-indigo-600 shadow text-indigo-600 dark:text-white' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-white/10'}`}
+                                                    >
+                                                        NLP Mode
+                                                    </button>
+                                                    <button
+                                                        onClick={() => handleDashboardPrefChange('DEVELOPER')}
+                                                        className={`flex-1 py-1.5 text-xs font-medium rounded-md transition-colors ${preferredDashboard === 'DEVELOPER' ? 'bg-white dark:bg-indigo-600 shadow text-indigo-600 dark:text-white' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-white/10'}`}
+                                                    >
+                                                        Developer
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            <div className="flex items-center justify-between py-2 border-t border-gray-200 dark:border-white/10">
+                                                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Theme</span>
+                                                <ThemeToggle />
+                                            </div>
+
+                                            <button
+                                                onClick={handleLogout}
+                                                className="w-full flex items-center justify-center gap-2 py-2.5 mt-2 bg-red-50 hover:bg-red-100 dark:bg-red-500/10 dark:hover:bg-red-500/20 text-red-600 dark:text-red-400 rounded-lg transition-colors text-sm font-bold"
+                                            >
+                                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                                                </svg>
+                                                Logout
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
                         </div>
                     </div>
                 </header>

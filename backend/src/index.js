@@ -108,3 +108,5 @@ app.listen(PORT, () => {
     console.log(`📁 Project root: ${process.env.PROJECT_ROOT || 'Not set'}`);
     console.log(`🔐 JWT authentication enabled`);
 });
+// Trigger nodemon restart
+

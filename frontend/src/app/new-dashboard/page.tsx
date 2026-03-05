@@ -242,6 +242,18 @@ export default function NewDashboard() {
     const [editingPromptId, setEditingPromptId] = useState<string | null>(null)
     const [editedPromptContent, setEditedPromptContent] = useState('')
 
+    // --- Implement feature ---
+    const [isImplementing, setIsImplementing] = useState(false)
+    const [implementStatus, setImplementStatus] = useState('')
+    const [showDiffModal, setShowDiffModal] = useState(false)
+    const [implementDiffs, setImplementDiffs] = useState<any[]>([])
+    const [implementSessionId, setImplementSessionId] = useState('')
+    const [implementMemory, setImplementMemory] = useState('')
+    const [suggestedFiles, setSuggestedFiles] = useState<any[]>([])
+    const [lastHistoryId, setLastHistoryId] = useState<string | null>(null)
+    const [isApplying, setIsApplying] = useState(false)
+    const [isUndoing, setIsUndoing] = useState(false)
+
     const isResizing = useRef(false)
     const editorRef = useRef<HTMLTextAreaElement>(null)
 
@@ -401,6 +413,92 @@ export default function NewDashboard() {
 
     const handleLogout = () => { clearAuthData(); router.push('/login') }
 
+    // --- Implement ---
+    const handleImplement = async () => {
+        if (!selectedPage || !selectedPage.rawContent || isImplementing) return
+        setIsImplementing(true)
+        setImplementStatus('Analyzing prompt and generating code changes...')
+        try {
+            const res = await fetch(`${API_URL}/api/implement`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ pageId: selectedPage.id, promptContent: selectedPage.rawContent, scope: 'single' })
+            })
+            const data = await res.json()
+            if (data.success) {
+                setImplementDiffs(data.diffs || [])
+                setImplementSessionId(data.sessionId)
+                setImplementMemory(data.memory || '')
+                setSuggestedFiles(data.suggestedFiles || [])
+                setShowDiffModal(true)
+                setImplementStatus(`Preview ready (${data.elapsed})`)
+            } else {
+                setImplementStatus(`Failed: ${data.error}`)
+                setTimeout(() => setImplementStatus(''), 8000)
+            }
+        } catch {
+            setImplementStatus('Failed: Network error')
+            setTimeout(() => setImplementStatus(''), 8000)
+        } finally {
+            setIsImplementing(false)
+        }
+    }
+
+    const handleApplyChanges = async () => {
+        if (!implementSessionId || isApplying) return
+        setIsApplying(true)
+        setImplementStatus('Applying changes...')
+        try {
+            const res = await fetch(`${API_URL}/api/implement/apply`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sessionId: implementSessionId, selectedDiffs: implementDiffs })
+            })
+            const data = await res.json()
+            if (data.success) {
+                setLastHistoryId(data.historyId)
+                setShowDiffModal(false)
+                setImplementStatus(`✅ Applied (${data.filesChanged} file(s)) — ${data.elapsed}`)
+                setTimeout(() => setImplementStatus(''), 10000)
+            } else {
+                setImplementStatus(`Apply failed: ${data.error}`)
+                setTimeout(() => setImplementStatus(''), 8000)
+            }
+        } catch {
+            setImplementStatus('Apply failed: Network error')
+            setTimeout(() => setImplementStatus(''), 8000)
+        } finally {
+            setIsApplying(false)
+        }
+    }
+
+    const handleUndo = async () => {
+        if (!lastHistoryId || isUndoing) return
+        setIsUndoing(true)
+        setImplementStatus('Reverting...')
+        try {
+            const res = await fetch(`${API_URL}/api/implement/undo`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ historyId: lastHistoryId })
+            })
+            const data = await res.json()
+            if (data.success) {
+                setLastHistoryId(null)
+                setImplementStatus(`↩️ Reverted (${data.restoredFiles} file(s))`)
+                setTimeout(() => setImplementStatus(''), 8000)
+            } else {
+                setImplementStatus(`Undo failed: ${data.error}`)
+                setTimeout(() => setImplementStatus(''), 8000)
+            }
+        } catch {
+            setImplementStatus('Undo failed: Network error')
+            setTimeout(() => setImplementStatus(''), 8000)
+        } finally {
+            setIsUndoing(false)
+        }
+    }
+
     // --- Loading ---
     if (loading) {
         return (
@@ -425,16 +523,7 @@ export default function NewDashboard() {
                 <div style={{ width: 1, height: 20, background: colors.borderStrong }} />
                 <h1 style={{ fontSize: 14, fontWeight: 600, color: colors.textPrimary, margin: 0 }}>{project?.name || 'No Project'}</h1>
                 <div style={{ flex: 1 }} />
-                <button
-                    onClick={() => router.push('/dev-dashboard')}
-                    style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 6, fontSize: 12, fontWeight: 600, border: `1px solid ${colors.borderStrong}`, background: isDark ? '#1e1b4b' : '#f5f3ff', color: isDark ? '#c4b5fd' : '#5b21b6', cursor: 'pointer' }}
-                    title="Developer Dashboard"
-                >
-                    <svg style={{ width: 14, height: 14 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-                    </svg>
-                    Developer
-                </button>
+                {/* Developer button removed as per requirement */}
                 <button
                     onClick={handleSync}
                     disabled={syncing}
@@ -859,6 +948,60 @@ export default function NewDashboard() {
                                     </button>
                                 )}
                                 <div style={{ flex: 1 }} />
+                                {/* Implement Button */}
+                                {selectedPage?.rawContent && (
+                                    <>
+                                        <button
+                                            onClick={handleImplement}
+                                            disabled={isImplementing}
+                                            title={isImplementing ? implementStatus : 'Implement changes from NLP prompt'}
+                                            style={{
+                                                display: 'flex', alignItems: 'center', gap: 6,
+                                                padding: '5px 14px', borderRadius: 20, fontSize: 12, fontWeight: 600,
+                                                cursor: isImplementing ? 'wait' : 'pointer',
+                                                border: `1.5px solid ${isDark ? '#f59e0b' : '#d97706'}`,
+                                                background: isDark ? '#78350f' : '#fffbeb',
+                                                color: isDark ? '#fcd34d' : '#92400e',
+                                                transition: 'all 0.15s ease',
+                                                outline: 'none',
+                                                opacity: isImplementing ? 0.7 : 1,
+                                            }}
+                                        >
+                                            {isImplementing ? (
+                                                <>
+                                                    <svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24" style={{ animation: 'spin 1s linear infinite' }}>
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                                                    </svg>
+                                                    Implementing...
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                                                    </svg>
+                                                    🚀 Implement
+                                                </>
+                                            )}
+                                        </button>
+                                        {lastHistoryId && (
+                                            <button
+                                                onClick={handleUndo}
+                                                disabled={isUndoing}
+                                                style={{
+                                                    display: 'flex', alignItems: 'center', gap: 6,
+                                                    padding: '5px 12px', borderRadius: 20, fontSize: 12, fontWeight: 600,
+                                                    cursor: isUndoing ? 'wait' : 'pointer',
+                                                    border: `1.5px solid ${colors.borderStrong}`,
+                                                    background: 'transparent',
+                                                    color: colors.textMuted,
+                                                    outline: 'none',
+                                                }}
+                                            >
+                                                {isUndoing ? '↩️ Undoing...' : '↩️ Undo'}
+                                            </button>
+                                        )}
+                                    </>
+                                )}
                                 {/* Re-generate / Generate Button */}
                                 <button
                                     onClick={async () => {
@@ -878,7 +1021,6 @@ export default function NewDashboard() {
                                             const data = await res.json()
                                             if (data.success) {
                                                 setSyncMessage(`Prompts ${hasExistingPrompt ? 're-generated' : 'generated'} successfully! (${data.elapsed})`)
-                                                // Directly fetch fresh pages and find the regenerated one
                                                 if (project) {
                                                     const freshPages = await loadPages(project.id)
                                                     const regeneratedPage = freshPages.find((p: Page) => p.filePath === currentFilePath)
@@ -911,6 +1053,25 @@ export default function NewDashboard() {
                                     {syncing ? 'Generating...' : (selectedPage?.promptFilePath ? '✨ Re-generate' : '✨ Generate')}
                                 </button>
                             </div>
+
+                            {/* Implement Status Banner */}
+                            {implementStatus && (
+                                <div style={{
+                                    flexShrink: 0, padding: '6px 16px', fontSize: 12, fontWeight: 600, textAlign: 'center',
+                                    background: implementStatus.includes('Failed') || implementStatus.includes('failed') ? '#450a0a'
+                                        : implementStatus.includes('✅') || implementStatus.includes('applied') ? '#052e16'
+                                            : implementStatus.includes('↩️') ? '#1e1b4b'
+                                                : '#1c2a3a',
+                                    color: implementStatus.includes('Failed') || implementStatus.includes('failed') ? '#fca5a5'
+                                        : implementStatus.includes('✅') || implementStatus.includes('applied') ? '#86efac'
+                                            : implementStatus.includes('↩️') ? '#a5b4fc'
+                                                : '#93c5fd',
+                                    borderBottom: `1px solid ${colors.border}`,
+                                }}
+                                >
+                                    {implementStatus}
+                                </div>
+                            )}
 
                             {/* Content */}
                             <div style={{ flex: 1, overflow: 'auto', padding: 20 }}>
@@ -1168,6 +1329,148 @@ export default function NewDashboard() {
                     )}
                 </main>
             </div>
+
+            {/* ===== DIFF PREVIEW MODAL ===== */}
+            {showDiffModal && (
+                <div
+                    onClick={() => setShowDiffModal(false)}
+                    style={{
+                        position: 'fixed', inset: 0, zIndex: 100,
+                        background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(4px)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+                    }}
+                >
+                    <div
+                        onClick={e => e.stopPropagation()}
+                        style={{
+                            width: '100%', maxWidth: 900, maxHeight: '90vh',
+                            borderRadius: 16, overflow: 'hidden',
+                            background: isDark ? '#1e293b' : '#ffffff',
+                            border: `1px solid ${colors.borderStrong}`,
+                            display: 'flex', flexDirection: 'column',
+                            boxShadow: '0 25px 50px rgba(0,0,0,0.5)',
+                        }}
+                    >
+                        {/* Modal Header */}
+                        <div style={{
+                            padding: '16px 20px',
+                            borderBottom: `1px solid ${colors.border}`,
+                            background: isDark ? '#0f172a' : '#f8fafc',
+                            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                        }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                <svg width="20" height="20" fill="none" stroke="#f59e0b" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+                                </svg>
+                                <span style={{ fontSize: 15, fontWeight: 700, color: colors.textPrimary }}>Implementation Preview</span>
+                                <span style={{ fontSize: 12, color: colors.textMuted }}>({implementDiffs.length} file{implementDiffs.length !== 1 ? 's' : ''} affected)</span>
+                            </div>
+                            <div style={{ display: 'flex', gap: 8 }}>
+                                <button
+                                    onClick={() => setShowDiffModal(false)}
+                                    style={{
+                                        padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 600,
+                                        cursor: 'pointer', background: isDark ? '#334155' : '#f1f5f9',
+                                        border: `1px solid ${colors.borderStrong}`, color: colors.textPrimary, outline: 'none',
+                                    }}
+                                >
+                                    ✕ Reject
+                                </button>
+                                <button
+                                    onClick={handleApplyChanges}
+                                    disabled={isApplying}
+                                    style={{
+                                        padding: '6px 16px', borderRadius: 8, fontSize: 12, fontWeight: 600,
+                                        cursor: isApplying ? 'wait' : 'pointer',
+                                        background: '#15803d', color: '#d1fae5',
+                                        border: '1px solid #166534', outline: 'none',
+                                        opacity: isApplying ? 0.7 : 1,
+                                    }}
+                                >
+                                    {isApplying ? '⏳ Applying...' : '✅ Apply Changes'}
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* AI Memory */}
+                        {implementMemory && (
+                            <div style={{
+                                padding: '10px 20px', fontSize: 12, color: isDark ? '#93c5fd' : '#1d4ed8',
+                                background: isDark ? '#1e3a5f' : '#dbeafe',
+                                borderBottom: `1px solid ${colors.border}`,
+                            }}>
+                                🧠 <strong>AI Understanding:</strong> {implementMemory}
+                            </div>
+                        )}
+
+                        {/* Suggested Files */}
+                        {suggestedFiles.length > 0 && (
+                            <div style={{
+                                padding: '8px 20px', fontSize: 12, color: colors.textSecondary,
+                                background: isDark ? '#1e293b' : '#f8fafc',
+                                borderBottom: `1px solid ${colors.border}`,
+                            }}>
+                                <strong>📁 Related files:</strong>{' '}
+                                {suggestedFiles.map((sf, i) => (
+                                    <span key={i} style={{ marginRight: 12 }}>{sf.filePath} <span style={{ color: colors.textMuted }}>({sf.reason})</span></span>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Diff content */}
+                        <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
+                            {implementDiffs.map((diff, idx) => (
+                                <div key={idx} style={{
+                                    marginBottom: 16, borderRadius: 10,
+                                    border: `1px solid ${colors.borderStrong}`,
+                                    overflow: 'hidden',
+                                }}>
+                                    <div style={{
+                                        padding: '8px 14px',
+                                        background: isDark ? '#0f172a' : '#f1f5f9',
+                                        borderBottom: `1px solid ${colors.border}`,
+                                        display: 'flex', alignItems: 'center', gap: 8,
+                                    }}>
+                                        <span style={{
+                                            padding: '2px 8px', borderRadius: 4, fontSize: 10, fontWeight: 700,
+                                            background: diff.isNew ? '#166534' : '#1d4ed8',
+                                            color: '#ffffff',
+                                        }}>
+                                            {diff.isNew ? 'NEW' : 'MODIFIED'}
+                                        </span>
+                                        <span style={{ fontSize: 12, fontWeight: 600, color: colors.textPrimary, fontFamily: 'monospace' }}>{diff.filePath}</span>
+                                        {diff.description && <span style={{ fontSize: 11, color: colors.textMuted }}>— {diff.description}</span>}
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', fontSize: 12 }}>
+                                        <div style={{ borderRight: `1px solid ${colors.border}` }}>
+                                            <div style={{ padding: '4px 10px', fontSize: 11, fontWeight: 600, color: colors.textMuted, background: isDark ? '#1e1e2e' : '#fef2f2', borderBottom: `1px solid ${colors.border}` }}>Original</div>
+                                            <pre style={{
+                                                margin: 0, padding: '10px', overflow: 'auto', maxHeight: 300,
+                                                fontSize: 11, fontFamily: 'monospace', lineHeight: 1.6,
+                                                color: colors.textPrimary,
+                                                background: isDark ? '#1e1e2e' : '#fef2f2',
+                                            }}>
+                                                {diff.oldCode || '(new file)'}
+                                            </pre>
+                                        </div>
+                                        <div>
+                                            <div style={{ padding: '4px 10px', fontSize: 11, fontWeight: 600, color: colors.textMuted, background: isDark ? '#1a2e1a' : '#f0fdf4', borderBottom: `1px solid ${colors.border}` }}>Modified</div>
+                                            <pre style={{
+                                                margin: 0, padding: '10px', overflow: 'auto', maxHeight: 300,
+                                                fontSize: 11, fontFamily: 'monospace', lineHeight: 1.6,
+                                                color: colors.textPrimary,
+                                                background: isDark ? '#1a2e1a' : '#f0fdf4',
+                                            }}>
+                                                {diff.newCode}
+                                            </pre>
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
 
             <style jsx global>{`
                 @keyframes spin { from { transform: rotate(0deg) } to { transform: rotate(360deg) } }
