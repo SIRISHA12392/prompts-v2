@@ -112,3 +112,4 @@ The application uses PostgreSQL with Prisma ORM. The schema includes:
 - **StateVar** - State variables in tracked files
 - **Function** - Functions in tracked files
 - **Dependency** - File dependencies
+// Test change for CodeRabbit review
